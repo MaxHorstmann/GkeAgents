@@ -1,0 +1,6 @@
+org,industry,employees,uses_databricks,uses_snowflake
+Acme Corp,Manufacturing,5200,true,false
+Globex,Logistics,1800,false,true
+Initech,Software,420,true,true
+Umbrella,Biotech,9100,false,false
+Hooli,Software,15000,true,false
