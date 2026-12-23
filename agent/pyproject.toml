@@ -1,0 +1,28 @@
+[project]
+name = "gkeagents"
+version = "0.1.0"
+description = "Claude Agent SDK orchestrator: Sumble data in, DuckDB analysis in an Agent Sandbox"
+requires-python = ">=3.10"
+dependencies = [
+  "claude-agent-sdk",
+  "httpx>=0.27",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+gkeagents = "gkeagents.run:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gkeagents"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["integration: needs the local kind cluster (./local/up.sh)"]
+addopts = "-m 'not integration'"
