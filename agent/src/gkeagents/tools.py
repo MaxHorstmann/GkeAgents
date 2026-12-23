@@ -38,7 +38,13 @@ class State:
 
     def sandbox(self) -> Sandbox:
         if self._sandbox is None:
-            self._sandbox = self._sandbox_factory().__enter__()
+            sb = self._sandbox_factory()
+            try:
+                sb.__enter__()
+            except BaseException:
+                sb.close()  # delete a half-created pod; do not cache a sandbox that never became ready
+                raise
+            self._sandbox = sb
         return self._sandbox
 
     def close(self) -> None:

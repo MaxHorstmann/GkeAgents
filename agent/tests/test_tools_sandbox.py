@@ -116,3 +116,19 @@ async def test_real_kind_cluster_end_to_end(tmp_path: Path):
         assert r["is_error"]
     finally:
         state.close()
+
+
+async def test_failed_sandbox_start_is_cleaned_up_and_reported():
+    calls = []
+
+    def runner(argv, stdin, timeout):
+        calls.append(list(argv))
+        return ExecResult(1 if "wait" in argv else 0, "", "timed out waiting")
+
+    budget = CreditBudget(10)
+    state = State(FixtureSumble(budget), budget, lambda: Sandbox(runner=runner))
+    state.datasets["orgs"] = [{"a": 1}]
+    r = await tool_by_name(build_tools(state), "run_duckdb").handler({"sql": "select 1"})
+    assert r["is_error"] and "not ready" in text(r)
+    assert any("delete" in c for c in calls)
+    assert state._sandbox is None
