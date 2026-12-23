@@ -1,6 +1,7 @@
 """Agent SDK custom tools. The model sees only these; the Sumble key never enters the sandbox."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import tempfile
@@ -86,7 +87,8 @@ def build_tools(state: State):
         entities = [{"type": "technology", "term": t["term"], "metrics": t["metrics"]}
                     for t in args.get("technology_metrics") or []]
         try:
-            data = state.sumble.organizations(
+            data = await asyncio.to_thread(
+                state.sumble.organizations,
                 query=args.get("query"), names=args.get("names"), attributes=args["attributes"],
                 entities=entities, limit=args.get("limit", 25))
         except (SumbleError, BudgetExceeded) as e:
@@ -108,7 +110,10 @@ def build_tools(state: State):
         if not state.datasets:
             return _text("No datasets yet. Call sumble_organizations first.", True)
         try:
-            result = state.sandbox().run_sql(args["sql"], state.datasets, Path(state._tmp.name))
+            def work():
+                return state.sandbox().run_sql(args["sql"], state.datasets, Path(state._tmp.name))
+
+            result = await asyncio.to_thread(work)
         except SandboxError as e:
             return _text(f"SQL failed: {e}", True)
         return _text(json.dumps(result))
