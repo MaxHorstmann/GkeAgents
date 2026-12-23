@@ -159,7 +159,7 @@ resource "google_container_node_pool" "sandbox" {
     image_type      = "COS_CONTAINERD"
 
     sandbox_config {
-      sandbox_type = "gvisor"
+      type = "GVISOR"
     }
     workload_metadata_config {
       mode = "GKE_METADATA"
