@@ -23,7 +23,25 @@ env:
   TF_IN_AUTOMATION: "true"
 
 jobs:
+  validate:
+    # No cloud credentials: runs on every PR, even before the GCP bootstrap exists.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - name: Format check
+        working-directory: infra
+        run: tofu fmt -check -diff
+      - name: Validate
+        working-directory: infra
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
   plan:
+    needs: validate
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -60,6 +78,7 @@ jobs:
             });
 
   apply:
+    needs: validate
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: prod # configure required reviewers on this environment for an approval gate
