@@ -1,0 +1,99 @@
+name: infra
+
+on:
+  pull_request:
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: infra
+  cancel-in-progress: false
+
+env:
+  TOFU_VERSION: "1.8.8"
+  TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+  TF_VAR_region: ${{ vars.GCP_REGION }}
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  validate:
+    # No cloud credentials: runs on every PR, even before the GCP bootstrap exists.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - name: Format check
+        working-directory: infra
+        run: tofu fmt -check -diff
+      - name: Validate
+        working-directory: infra
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
+  plan:
+    needs: validate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - name: Init
+        working-directory: infra
+        run: tofu init -backend-config="bucket=${{ vars.TFSTATE_BUCKET }}"
+      - name: Validate
+        working-directory: infra
+        run: tofu validate
+      - name: Plan
+        id: plan
+        working-directory: infra
+        run: tofu plan -no-color -input=false -lock-timeout=5m | tee plan.txt
+      - name: Comment plan on PR
+        if: always() && steps.plan.outcome != 'skipped'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = fs.existsSync('infra/plan.txt') ? fs.readFileSync('infra/plan.txt', 'utf8') : '(no plan output)';
+            if (plan.length > 60000) plan = plan.slice(-60000);
+            const body = `### OpenTofu plan\n<details><summary>Show plan</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n</details>`;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner, repo: context.repo.repo,
+              issue_number: context.issue.number, body,
+            });
+
+  apply:
+    needs: validate
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: prod # configure required reviewers on this environment for an approval gate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - name: Init
+        working-directory: infra
+        run: tofu init -backend-config="bucket=${{ vars.TFSTATE_BUCKET }}"
+      - name: Apply
+        working-directory: infra
+        run: tofu apply -auto-approve -input=false -lock-timeout=5m
